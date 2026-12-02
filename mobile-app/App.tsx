@@ -851,14 +851,13 @@ function MainApp() {
     lang: language,
   };
 
-  const snoozeDose = async (dose: Dose, time: string, date = localDateKey(), minutes = 3) => {
+  const snoozeDose = async (dose: Dose, time: string, date = localDateKey(), minutes = snoozeMinutes) => {
     if (!soundSettingsRef.current.enabled) {
       showToast(language === 'en' ? 'Reminders are turned off. Turn them on in Settings.' : 'Hatırlatmalar kapalı. Önce Ayarlar’dan açın.');
       return;
     }
     try {
       logger.breadcrumb(`Doz ertelendi: ${dose.name} (${time}) +${minutes}dk`);
-      await cancelDoseRepeatNotifications(dose.id, time, date);
       await snoozeNotification({ ...dose, time, statusDate: date, amount: getCycleInfo(dose, date).todayAmount }, minutes, soundSettingsRef.current);
       setDoses(previous => previous.map(d => d.id === dose.id ? { ...d, snooze: minutes } : d));
       showToast(language === 'en' ? `⏱️ Reminder snoozed for ${minutes} minutes` : `⏱️ Hatırlatıcı ${minutes} dakika ertelendi`);
@@ -888,7 +887,10 @@ function MainApp() {
         const hours = actionId === ACTION_APPT_SNOOZE_1H ? 1 : 3;
         snoozeDoctorAppointmentNotification(hours * 60, res).then(() => {
           showToast(language === 'en' ? `⏱️ Appointment reminder snoozed for ${hours} h` : `⏱️ Randevu hatırlatması ${hours} saat ertelendi`);
-        }).catch(error => logger.error('Notifications', 'Randevu erteleme hatası', error));
+        }).catch(error => {
+          logger.error('Notifications', 'Randevu erteleme hatası', error);
+          showToast(language === 'en' ? 'Failed to schedule snooze. Please try again.' : 'Erteleme kurulamadı. Lütfen tekrar deneyin.');
+        });
       } else if (actionId === ACTION_APPT_DONE || !actionId) {
         showToast(language === 'en' ? '✅ Appointment reminder confirmed' : '✅ Randevu hatırlatması onaylandı');
       }
@@ -913,7 +915,7 @@ function MainApp() {
   // Initialize Notifications and Request Permissions
   useEffect(() => {
     let mounted = true;
-    initNotifications().then(() => requestNotificationPermissions()).then(granted => {
+    initNotifications(language, snoozeMinutes).then(() => requestNotificationPermissions()).then(granted => {
       if (mounted) setHasNotificationPermission(granted);
     });
 
@@ -1155,11 +1157,11 @@ function MainApp() {
   }, [hydrated, hasNotificationPermission, appointments, language]);
 
 
-  // Notification buttons and Android channel names follow the app language.
+  // Notification buttons follow the current language and snooze setting.
   useEffect(() => {
     if (!hydrated) return;
-    void initNotifications(language);
-  }, [hydrated, language]);
+    void initNotifications(language, snoozeMinutes);
+  }, [hydrated, language, snoozeMinutes]);
 
   // The user may allow or block notifications in system settings while the app is in the
   // background; re-read without prompting so the warning and the schedule follow that change.

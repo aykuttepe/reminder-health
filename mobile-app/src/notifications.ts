@@ -412,9 +412,9 @@ export function updateNotificationHandler(
   }
 }
 
-/** Registers action buttons and channels. Called again when the language changes: Android and iOS keep
+/** Registers action buttons and channels. Called again when language or snooze duration changes: Android and iOS keep
  * the ids, and only labels, channel names and descriptions are updated. */
-export async function initNotifications(lang: 'tr' | 'en' = 'tr'): Promise<void> {
+export async function initNotifications(lang: 'tr' | 'en' = 'tr', snoozeMinutes = 3): Promise<void> {
   const isEn = lang === 'en';
   try {
     // 1. Register interactive notification category with Action buttons
@@ -427,7 +427,7 @@ export async function initNotifications(lang: 'tr' | 'en' = 'tr'): Promise<void>
         },
         {
           identifier: ACTION_SNOOZE,
-          buttonTitle: isEn ? '⏱️ Snooze 3 min' : '⏱️ 3 Dk Ertele',
+          buttonTitle: isEn ? `⏱️ Snooze ${snoozeMinutes} min` : `⏱️ ${snoozeMinutes} Dk Ertele`,
           options: { opensAppToForeground: true },
         },
         {
@@ -954,8 +954,31 @@ export function snoozeNotification(
 ): Promise<void> {
   return serializeNotifications(async () => {
     if (dose.muted) return;
+    const existing = await Notifications.getAllScheduledNotificationsAsync();
     const fireAt = Date.now() + Math.max(10, minutes * 60) * 1000;
-    await Notifications.scheduleNotificationAsync(buildSnoozeRequest(dose, fireAt, soundOptions));
+    const request = buildSnoozeRequest(dose, fireAt, soundOptions);
+    // Do not remove the user's existing reminders until the new alarm is accepted.
+    // Keep scheduling and slot cleanup in one queue operation so resync cannot interleave.
+    await Notifications.scheduleNotificationAsync(request);
+    const matchesSlot = (data: Record<string, unknown> | undefined) => !!data && (data.isTest || (
+      data.doseId !== undefined && String(notificationId(data.doseId)) === String(dose.id) &&
+      data.time === dose.time && data.date === request.content.data?.date
+    ));
+    for (const item of existing) {
+      if (item.identifier !== request.identifier && matchesSlot(item.content.data)) {
+        await Notifications.cancelScheduledNotificationAsync(item.identifier);
+      }
+    }
+    try {
+      for (const item of await Notifications.getPresentedNotificationsAsync()) {
+        if (matchesSlot(item.request.content.data)) {
+          await Notifications.dismissNotificationAsync(item.request.identifier);
+        }
+      }
+    } catch (error) {
+      // Dismissing a visible notification is best effort; the new alarm is already scheduled.
+      console.warn('Snooze notification dismissal failed:', error);
+    }
   });
 }
 
@@ -1111,6 +1134,7 @@ export function snoozeDoctorAppointmentNotification(
       });
     } catch (err) {
       console.log('snoozeDoctorAppointmentNotification error:', err);
+      throw err;
     }
   });
 }

@@ -70,6 +70,43 @@ const dose = (patch = {}) => ({ id: 1, name: 'İlaç A', amount: '1 tablet', tim
 const options = { enabled: true, privateMode: false, repeatNagEnabled: true, repeatNagCount: 3 };
 const dayRequests = (requests, day) => requests.filter(r => r.content.data.date === day);
 
+// Execute the real App action handlers without mounting React Native. This covers
+// the wiring between notification actions, current settings and the scheduler.
+function appActions(api, initialDose = dose(), snoozeMinutes = 15) {
+  const source = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+  const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const snippets = [];
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'snoozeDose') {
+      snippets.push(`const ${node.getText(ast)};`);
+    }
+    if (ts.isBinaryExpression(node) && node.left.getText(ast) === 'notificationResponseHandler.current') {
+      snippets.push(`${node.getText(ast)};`);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.equal(snippets.length, 2, 'both App action handlers must be exercised');
+  let doses = [initialDose];
+  const toasts = [];
+  const context = {
+    ...api, console: { error() {} }, language: 'tr', snoozeMinutes,
+    soundSettingsRef: { current: { enabled: true } },
+    logger: { breadcrumb() {}, error() {} }, showToast: text => toasts.push(text),
+    setDoses: update => { doses = update(doses); }, dosesRef: { current: doses },
+    notificationResponseHandler: {}, setTab() {},
+  };
+  vm.runInNewContext(ts.transpileModule(snippets.join('\n') + '\nexports.snoozeDose = snoozeDose;', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText, { ...context, exports: context });
+  return { toasts, doses: () => doses, snooze: context.snoozeDose,
+    async respond(response) {
+      context.notificationResponseHandler.current(response);
+      await new Promise(resolve => setImmediate(resolve));
+    },
+  };
+}
+
 test('correcting yesterday never schedules a fresh reminder today for the corrected slot', () => {
   const api = setup('2026-09-08T00:01:00');
   const taken = api.updateDoseSlot(dose({ time: '23:59', stock: 20 }), '23:59', '2026-09-07', 'taken');
@@ -262,6 +299,71 @@ test('snooze survives resync and targets the selected second slot', async () => 
   assert.equal(snoozes[0].content.data.fireAt, api.now().getTime() + 180000);
   const repeatToday = [...api.pending.values()].filter(r => r.content.data.date === '2026-09-07' && r.content.data.time === '14:00' && !r.content.data.isSnooze);
   assert.equal(repeatToday.length, 0);
+});
+
+test('notification action uses the configured snooze duration', async () => {
+  const api = setup();
+  const app = appActions(api, dose(), 15);
+  await app.respond({ actionId: api.ACTION_SNOOZE, doseId: 1, timeStr: '14:00', date: '2026-09-07' });
+  const snooze = [...api.pending.values()].find(r => r.content.data.isSnooze);
+  assert.equal(snooze.content.data.fireAt, api.now().getTime() + 15 * 60000);
+  assert.equal(app.doses()[0].snooze, 15);
+  assert.match(app.toasts[0], /15 dakika ertelendi/);
+});
+
+test('notification snooze label follows the selected duration and language', async () => {
+  const api = setup(undefined, 'ios');
+  for (const [lang, minutes, title] of [['tr', 15, '⏱️ 15 Dk Ertele'], ['en', 30, '⏱️ Snooze 30 min']]) {
+    await api.initNotifications(lang, minutes);
+    const action = api.native.categories[api.NOTIFICATION_CATEGORY_MED_ACTIONS].find(a => a.identifier === api.ACTION_SNOOZE);
+    assert.equal(action.buttonTitle, title);
+    assert.equal(action.options.opensAppToForeground, true);
+  }
+});
+
+test('failed medication snooze preserves existing reminders and shown notifications', async () => {
+  const api = setup('2026-09-07T14:01:00');
+  const d = dose();
+  await api.syncMedicationNotifications([d], options);
+  const before = [...api.pending.keys()];
+  api.native.presented = [{ request: { identifier: 'shown-dose', content: { data: { doseId: 1, time: d.time, date: d.statusDate } } } }];
+  api.native.scheduleNotificationAsync = async () => { throw new Error('Simulated OS quota'); };
+  const app = appActions(api, d);
+  await app.snooze(d, d.time, d.statusDate, 15);
+  assert.deepEqual([...api.pending.keys()], before);
+  assert.equal(api.native.presented.length, 1);
+  assert.equal(app.doses()[0].snooze, undefined);
+  assert.match(app.toasts[0], /Erteleme kurulamadı/);
+});
+
+test('snooze replaces only its slot alarms after scheduling succeeds', async () => {
+  const api = setup();
+  const d = dose({ times: ['14:00', '18:00'] });
+  const other = dose({ id: 2 });
+  await api.syncMedicationNotifications([d, other], options);
+  const before = [...api.pending.values()];
+  api.operations.length = 0;
+  await api.snoozeNotification(d, 15);
+  const selected = [...api.pending.values()].filter(r => r.content.data.doseId === 1 &&
+    r.content.data.time === '14:00' && r.content.data.date === '2026-09-07');
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].content.data.isSnooze, true);
+  assert.equal(api.operations[0][0], 'schedule');
+  for (const request of before.filter(r => r.content.data.doseId !== 1 ||
+    r.content.data.time !== '14:00' || r.content.data.date !== '2026-09-07')) {
+    assert.deepEqual(api.pending.get(request.identifier), request);
+  }
+});
+
+test('failed re-snooze preserves the previously scheduled snooze', async () => {
+  const api = setup();
+  await api.snoozeNotification(dose(), 15);
+  const before = [...api.pending.values()];
+  api.native.scheduleNotificationAsync = async () => { throw new Error('Simulated OS quota'); };
+  const app = appActions(api);
+  await app.snooze(dose(), '14:00', '2026-09-07', 30);
+  assert.deepEqual([...api.pending.values()], before);
+  assert.match(app.toasts[0], /Erteleme kurulamadı/);
 });
 
 test('confirmation, pause, deletion and disabling notifications remove a snooze', async () => {
@@ -528,6 +630,17 @@ test('a snoozed appointment reminder keeps its appointment, actions and timing',
   assert.equal(snooze.content.data.appointmentId, 'a1');
   assert.equal(snooze.content.title, '🗓️ Yarın Doktor Randevunuz Var!');
   assert.equal(new Date(snooze.trigger.date).getTime(), api.now().getTime() + 60 * 60000);
+});
+
+test('appointment snooze failures reject and show an error instead of success', async () => {
+  const api = setup();
+  api.native.scheduleNotificationAsync = async () => { throw new Error('Simulated OS quota'); };
+  await assert.rejects(api.snoozeDoctorAppointmentNotification(60, { appointmentId: 'a1' }), /Simulated OS quota/);
+  const app = appActions(api);
+  await app.respond({ isAppointment: true, actionId: api.ACTION_APPT_SNOOZE_1H, appointmentId: 'a1' });
+  assert.equal(app.toasts.length, 1);
+  assert.match(app.toasts[0], /Erteleme kurulamadı/);
+  assert.equal(api.pending.size, 0);
 });
 
 test('appointment resync keeps snoozes of active appointments and drops the others', async () => {

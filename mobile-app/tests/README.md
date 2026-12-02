@@ -20,6 +20,10 @@ is refreshed on launch, foreground, calendar-day change and plan/settings edits.
 There is no background task to extend this horizon while the app remains closed.
 Snoozes retain their original deadline across reconciliation; completing, removing
 or pausing the associated dose removes them.
+Notification action labels and their snooze duration follow the current setting.
+Snoozing installs the new alarm before cancelling the selected slot's old alarms;
+if installation fails, those alarms and shown notifications remain intact.
+Appointment snooze failures propagate to the UI instead of reporting success.
 
 Before a device release, verify a second-slot snooze while the app is backgrounded,
 confirming a notification across midnight, and a treatment's final/off day on both

@@ -2,7 +2,7 @@
 Documentation    Verifies Android notification action buttons against the first medication on emulator:
 ...              1. "İlaç İçildi" records the dose, reduces stock and can be undone from Today.
 ...              2. "Atla" records a skip without touching stock.
-...              3. "3 Dk Ertele" delivers a snooze notification with action buttons.
+...              3. "5 Dk Ertele" follows the selected setting and delivers a snooze with action buttons.
 ...              4. "İlaç İçildi" still records the dose after the app process was killed.
 ...              5. Tapping the notification body after a kill opens Today, where the dose can be taken.
 ...              6. Deleting the medicine dismisses its notification already shown in the shade.
@@ -25,7 +25,7 @@ ${TAB_HISTORY}   android=new UiSelector().descriptionContains(", Geçmiş").clic
 ${TAB_SETTINGS}  android=new UiSelector().descriptionContains(", Ayarlar").clickable(true)
 ${ACTION_TAKEN}  android=new UiSelector().resourceId("android:id/action0").text("✅ İlaç İçildi")
 ${ACTION_SKIP}   android=new UiSelector().resourceId("android:id/action0").text("❌ Atla")
-${ACTION_SNOOZE}    android=new UiSelector().resourceId("android:id/action0").text("⏱️ 3 Dk Ertele")
+${ACTION_SNOOZE}    android=new UiSelector().resourceId("android:id/action0").text("⏱️ 5 Dk Ertele")
 # The title sits in the notification's content area; tapping it is a body tap, not an action.
 ${NOTIFICATION_BODY}    android=new UiSelector().packageName("com.android.systemui").text("⏰ İlaç Vakti")
 
@@ -55,19 +55,20 @@ Skip Action Records Skip Without Changing Stock
     History Should Show Today Record    Atlandı
     Stock Should Be    30
 
-Snooze Action Delivers Snooze Notification After Three Minutes
+Snooze Action Delivers Snooze Notification After Configured Five Minutes
     [Tags]    slow
     Add Medication And Verify Stock    ${MEDICATION}
+    Configure Five Minute Snooze
     Deliver Test Notification In Background
     Click Element    ${ACTION_SNOOZE}
     Reminder Should Reach Foreground
-    Wait Until Page Contains    3 dakika ertelendi    10s
+    Wait Until Page Contains    5 dakika ertelendi    10s
     Press Keycode    3
     Reminder Should Be In Background
     Clear Existing Android Notifications From Home
-    # Snooze fires three minutes after the tap; allow scheduling and doze slack.
+    # Snooze fires five minutes after the tap; allow scheduling and doze slack.
     Press Keycode    83
-    Wait Until Page Contains Element    android=new UiSelector().packageName("com.android.systemui").textStartsWith("⏱️ Erteleme:")    240s
+    Wait Until Page Contains Element    android=new UiSelector().packageName("com.android.systemui").textStartsWith("⏱️ Erteleme:")    360s
     ${tags}=    Active Reminder Notification Tags
     Should Contain Match    ${tags}    dose-*-snooze
     Page Should Contain Element    ${ACTION_TAKEN}
@@ -129,6 +130,16 @@ Deleting Medication Clears Its Shown Notification
     Wait Until Keyword Succeeds    10s    1s    Test Notification Should Be Gone
 
 *** Keywords ***
+Configure Five Minute Snooze
+    # Notification actions follow Settings; use the shortest selectable duration.
+    Click Element    ${TAB_SETTINGS}
+    Wait Until Page Contains    Kullanıcı Profili    15s
+    Click Element    android=new UiSelector().text("Hatırlatmalar")
+    Wait Until Page Contains    Varsayılan Erteleme Süresi    15s
+    Click Element    android=new UiSelector().text("5 dk")
+    Wait Until Page Contains    Erteleme süresi 5 dakika yapıldı    10s
+    Click Element    ${TAB_TODAY}
+
 Test Notification Should Be Gone
     ${tags}=    Active Reminder Notification Tags
     Should Not Contain    ${tags}    test-med-main
