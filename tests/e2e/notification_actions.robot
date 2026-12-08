@@ -67,6 +67,7 @@ Snooze Action Delivers Snooze Notification After Configured Five Minutes
     Reminder Should Be In Background
     Clear Existing Android Notifications From Home
     # Snooze fires five minutes after the tap; allow scheduling and doze slack.
+    # A snooze never fires before the dose's own time, so run this after 09:00 (the new medicine's default).
     Press Keycode    83
     Wait Until Page Contains Element    android=new UiSelector().packageName("com.android.systemui").textStartsWith("⏱️ Erteleme:")    360s
     ${tags}=    Active Reminder Notification Tags
