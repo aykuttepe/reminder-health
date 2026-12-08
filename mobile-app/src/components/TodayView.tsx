@@ -11,6 +11,7 @@ import {
   type AppointmentItem,
 } from '../medicationPlan';
 import { Translations } from '../i18n/translations';
+import { clockText, snoozeSlotKey } from '../notifications';
 import { COLORS, MIN_TOUCH, RADII, SPACING, TYPE } from '../theme';
 import { WeekStrip } from './today/WeekStrip';
 import { DailyProgress } from './today/DailyProgress';
@@ -34,6 +35,8 @@ export interface TodayViewProps {
   openEditor: (dose?: Dose) => void;
   today: string;
   snoozeMinutes: number;
+  /** Pending snoozes by `snoozeSlotKey` → alarm time (ms). */
+  snoozedUntil?: Record<string, number>;
   language: 'tr' | 'en';
   t: Translations;
   expandedTaken: boolean;
@@ -74,6 +77,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   showAppointmentCard = true,
   today,
   snoozeMinutes,
+  snoozedUntil = {},
   language,
   t,
   expandedTaken,
@@ -90,6 +94,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const nextSlot = pendingSlots[0];
   const otherPending = pendingSlots.slice(1);
   const sameTimeSlots = nextSlot ? pendingSlots.filter((s) => s.time === nextSlot.time) : [];
+  const nextSnoozeAt = nextSlot ? snoozedUntil[snoozeSlotKey(nextSlot.dose.id, today, nextSlot.time)] : undefined;
+  const nextSnoozeTime = nextSnoozeAt && nextSnoozeAt > Date.now() ? clockText(new Date(nextSnoozeAt)) : undefined;
 
   const stockText = (slot: ScheduledSlot) =>
     isEn ? `Low stock: ${formatStock(slot.dose.stock)}` : `Stok azaldı: ${formatStock(slot.dose.stock)}`;
@@ -116,6 +122,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
           language={language}
           t={t}
           timingText={getSlotTimingText(nextSlot.time)}
+          snoozedUntilTime={nextSnoozeTime}
           mealLabel={getMealLabel(nextSlot.dose.mealCondition)}
           formLabel={getFormLabel(nextSlot.dose.form)}
           guidance={getOverdueGuidance(nextSlot)}

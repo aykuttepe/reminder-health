@@ -31,6 +31,8 @@ export interface Translations {
   skip: string;
   skipped: string;
   snooze: string;
+  /** Timing tag of a snoozed dose; {time} is the new reminder time. */
+  snoozedUntil: string;
   snoozed: string;
   undo: string;
   close: string;
@@ -367,6 +369,7 @@ export const translations: Record<Language, Translations> = {
     skip: 'Atla',
     skipped: 'Atlandı',
     snooze: 'Ertele',
+    snoozedUntil: 'Ertelendi · {time}',
     snoozed: 'Ertelendi',
     undo: 'Geri Al',
     close: 'Kapat',
@@ -697,6 +700,7 @@ export const translations: Record<Language, Translations> = {
     skip: 'Skip',
     skipped: 'Skipped',
     snooze: 'Snooze',
+    snoozedUntil: 'Snoozed · {time}',
     snoozed: 'Snoozed',
     undo: 'Undo',
     close: 'Close',

@@ -29,7 +29,16 @@ adb shell am start -n com.aykuttepe.rutin/.MainActivity
 ## Keyboard
 The emulator reports its pointer as a stylus, so Gboard shows a floating handwriting toolbar or a floating keyboard that never resizes the app. For a docked keyboard: `adb shell settings put secure stylus_handwriting_enabled 0`, `adb shell am force-stop com.google.android.inputmethod.latin`, then tap fields with `adb shell input touchscreen tap X Y`. Restore with `adb shell settings delete secure stylus_handwriting_enabled`.
 
+## Scheduled reminders
+- List the app's pending alarms (one per scheduled notification) as local times:
+  `adb shell dumpsys alarm | grep "com.aykuttepe.rutin}" | sed -E 's/.*origWhen ([0-9]+).*/\1/' | sort -n | while read ms; do date -r $((ms/1000)) "+%d %H:%M:%S"; done`
+- Shown notifications: `adb shell dumpsys notification --noredact | grep pkg=com.aykuttepe.rutin` (the tag is the request id, e.g. `dose-<id>-<date>-<time>-snooze`).
+- Read or tap notification actions without opening the app: `adb shell cmd statusbar expand-notifications`, then `ui.sh dump` / `ui.sh tap`.
+- Opening or foregrounding the app re-syncs the schedule; to see what happens while it stays closed, wait in a background shell loop instead.
+
 ## Gotchas
+- `ui.sh tap` matches substrings: "5 dk" hits the "15 dk" badge first; tap the chip by its bounds.
+- Back from a Settings subpage can leave the app; switch tabs by their `", Ayarlar"` / `", Bugün"` labels instead.
 - Back (`keyevent 4`) with an edited form now opens "Değişiklikler kaydedilmedi"; confirm with `ui.sh tap "Sil ve Kapat"`.
 - Leave the emulator empty when done: delete test medicines via editor → İlacı Sil → confirm.
 - E2E suites (Robot + Appium) live in `tests/e2e`; Appium: `npm --prefix tests/e2e run appium` with ANDROID_HOME=/opt/homebrew/share/android-commandlinetools.

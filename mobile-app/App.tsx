@@ -45,6 +45,9 @@ import {
   cancelAllRepeatNotifications,
   registerDoseStatusChecker,
   snoozeNotification,
+  snoozeSlotKey,
+  getScheduledSnoozes,
+  clockText,
   buildNotificationContent,
   addNotificationResponseListener,
   createNotificationResponseGate,
@@ -725,6 +728,8 @@ function MainApp() {
   const [appointmentEditorOpen, setAppointmentEditorOpen] = useState(false);
   const [editingAppointment, setEditingAppointment] = useState<AppointmentItem | null>(null);
   const [snoozeMinutes, setSnoozeMinutes] = useState(15);
+  // Pending snoozes by slot (doseId|date|time → alarm time), mirrored from the OS schedule.
+  const [snoozedUntil, setSnoozedUntil] = useState<Record<string, number>>({});
   const [leadTimeMinutes, setLeadTimeMinutes] = useState(0);
   const [defaultStockThreshold, setDefaultStockThreshold] = useState(5);
   const [stockAlertsEnabled, setStockAlertsEnabled] = useState(true);
@@ -856,11 +861,24 @@ function MainApp() {
       showToast(language === 'en' ? 'Reminders are turned off. Turn them on in Settings.' : 'Hatırlatmalar kapalı. Önce Ayarlar’dan açın.');
       return;
     }
+    const mutedText = language === 'en'
+      ? 'Notifications for this medicine are muted, so there is nothing to snooze.'
+      : 'Bu ilacın bildirimleri sessizde; erteleme kurulmadı.';
+    if (dose.muted) {
+      showToast(mutedText);
+      return;
+    }
     try {
       logger.breadcrumb(`Doz ertelendi: ${dose.name} (${time}) +${minutes}dk`);
-      await snoozeNotification({ ...dose, time, statusDate: date, amount: getCycleInfo(dose, date).todayAmount }, minutes, soundSettingsRef.current);
+      const fireAt = await snoozeNotification({ ...dose, time, statusDate: date, amount: getCycleInfo(dose, date).todayAmount }, minutes, soundSettingsRef.current);
+      if (fireAt === null) {
+        showToast(mutedText);
+        return;
+      }
       setDoses(previous => previous.map(d => d.id === dose.id ? { ...d, snooze: minutes } : d));
-      showToast(language === 'en' ? `⏱️ Reminder snoozed for ${minutes} minutes` : `⏱️ Hatırlatıcı ${minutes} dakika ertelendi`);
+      setSnoozedUntil(previous => ({ ...previous, [snoozeSlotKey(dose.id, date, time)]: fireAt }));
+      const clock = clockText(new Date(fireAt));
+      showToast(language === 'en' ? `⏱️ Reminder snoozed for ${minutes} minutes · ${clock}` : `⏱️ Hatırlatıcı ${minutes} dakika ertelendi · ${clock}`);
     } catch (error) {
       logger.error('Notifications', `Doz erteleme hatası: ${dose.name}`, error);
       console.error('Snooze failed', error);
@@ -1196,6 +1214,10 @@ function MainApp() {
       lang: language,
       exactAlarms: exactAlarmAllowed !== false,
     }).then(summary => {
+      // Resync drops snoozes of taken, skipped, muted or deleted doses; Today follows the OS schedule.
+      getScheduledSnoozes()
+        .then(snoozes => { if (current) setSnoozedUntil(snoozes); })
+        .catch(error => logger.warn('Notifications', 'Ertelemeler okunamadı', { error: String(error) }));
       if (summary.incompleteCount > 0) {
         if (current) setScheduleInfo(language === 'en'
           ? `${summary.incompleteCount} reminders could not be scheduled (${summary.count} ready). Check notification and alarm permissions, then reopen the app to retry.`
@@ -2415,6 +2437,7 @@ function MainApp() {
               showAppointmentCard={showAppointmentCard}
               today={today}
               snoozeMinutes={snoozeMinutes}
+              snoozedUntil={snoozedUntil}
               language={language}
               t={t}
               expandedTaken={expandedTaken}

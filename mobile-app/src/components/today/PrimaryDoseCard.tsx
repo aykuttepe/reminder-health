@@ -39,6 +39,8 @@ interface PrimaryDoseCardProps {
   language: 'tr' | 'en';
   t: Translations;
   timingText: string;
+  /** New reminder time (HH:MM) while the slot is snoozed; replaces the timing tag. */
+  snoozedUntilTime?: string;
   mealLabel: string;
   formLabel: string;
   guidance: DoseGuidance | null;
@@ -62,6 +64,7 @@ export const PrimaryDoseCard: React.FC<PrimaryDoseCardProps> = ({
   language,
   t,
   timingText,
+  snoozedUntilTime,
   mealLabel,
   formLabel,
   guidance,
@@ -73,7 +76,7 @@ export const PrimaryDoseCard: React.FC<PrimaryDoseCardProps> = ({
   onSkip,
   onOptions,
 }) => {
-  const overdue = isSlotOverdue(slot.time);
+  const overdue = isSlotOverdue(slot.time) && !snoozedUntilTime;
   const { dose } = slot;
   const meta: MetaItem[] = [
     { icon: 'restaurant-outline', text: mealLabel },
@@ -111,12 +114,12 @@ export const PrimaryDoseCard: React.FC<PrimaryDoseCardProps> = ({
         <Text style={styles.time} maxFontSizeMultiplier={1.4}>{slot.time}</Text>
         <View style={[styles.timingTag, overdue && styles.timingTagOverdue]}>
           <Ionicons
-            name={overdue ? 'alert-circle-outline' : 'time-outline'}
+            name={snoozedUntilTime ? 'alarm-outline' : overdue ? 'alert-circle-outline' : 'time-outline'}
             size={14}
             color={overdue ? COLORS.warning : COLORS.textSecondary}
           />
           <Text style={[styles.timingText, overdue && styles.timingTextOverdue]} numberOfLines={1}>
-            {timingText}
+            {snoozedUntilTime ? t.snoozedUntil.replace('{time}', snoozedUntilTime) : timingText}
           </Text>
         </View>
       </View>

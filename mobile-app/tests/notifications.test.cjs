@@ -88,18 +88,20 @@ function appActions(api, initialDose = dose(), snoozeMinutes = 15) {
   visit(ast);
   assert.equal(snippets.length, 2, 'both App action handlers must be exercised');
   let doses = [initialDose];
+  let snoozedUntil = {};
   const toasts = [];
   const context = {
     ...api, console: { error() {} }, language: 'tr', snoozeMinutes,
     soundSettingsRef: { current: { enabled: true } },
     logger: { breadcrumb() {}, error() {} }, showToast: text => toasts.push(text),
     setDoses: update => { doses = update(doses); }, dosesRef: { current: doses },
+    setSnoozedUntil: update => { snoozedUntil = update(snoozedUntil); },
     notificationResponseHandler: {}, setTab() {},
   };
   vm.runInNewContext(ts.transpileModule(snippets.join('\n') + '\nexports.snoozeDose = snoozeDose;', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText, { ...context, exports: context });
-  return { toasts, doses: () => doses, snooze: context.snoozeDose,
+  return { toasts, doses: () => doses, snoozedUntil: () => snoozedUntil, snooze: context.snoozeDose,
     async respond(response) {
       context.notificationResponseHandler.current(response);
       await new Promise(resolve => setImmediate(resolve));
@@ -296,19 +298,46 @@ test('snooze survives resync and targets the selected second slot', async () => 
   const snoozes = [...api.pending.values()].filter(r => r.content.data.isSnooze);
   assert.equal(snoozes.length, 1);
   assert.equal(snoozes[0].content.data.time, '14:00');
-  assert.equal(snoozes[0].content.data.fireAt, api.now().getTime() + 180000);
+  // Snoozed ahead of time, the dose is postponed from its own time, not pulled earlier.
+  assert.equal(snoozes[0].content.data.fireAt, new Date('2026-09-07T14:03:00').getTime());
   const repeatToday = [...api.pending.values()].filter(r => r.content.data.date === '2026-09-07' && r.content.data.time === '14:00' && !r.content.data.isSnooze);
   assert.equal(repeatToday.length, 0);
 });
 
 test('notification action uses the configured snooze duration', async () => {
-  const api = setup();
+  const api = setup('2026-09-07T14:05:00');
   const app = appActions(api, dose(), 15);
   await app.respond({ actionId: api.ACTION_SNOOZE, doseId: 1, timeStr: '14:00', date: '2026-09-07' });
   const snooze = [...api.pending.values()].find(r => r.content.data.isSnooze);
   assert.equal(snooze.content.data.fireAt, api.now().getTime() + 15 * 60000);
   assert.equal(app.doses()[0].snooze, 15);
-  assert.match(app.toasts[0], /15 dakika ertelendi/);
+  assert.match(app.toasts[0], /15 dakika ertelendi · 14:20/);
+  assert.equal(app.snoozedUntil()['1|2026-09-07|14:00'], snooze.content.data.fireAt);
+});
+
+test('snoozing a dose before its time keeps it from firing early', async () => {
+  const api = setup('2026-09-07T13:30:00');
+  const d = dose();
+  await api.syncMedicationNotifications([d], options);
+  const app = appActions(api, d, 15);
+  await app.snooze(d, '14:00', '2026-09-07', 15);
+  const slot = [...api.pending.values()].filter(r => r.content.data.date === '2026-09-07' && r.content.data.time === '14:00');
+  assert.deepEqual(slot.map(r => [r.content.data.isSnooze, r.content.data.fireAt]),
+    [[true, new Date('2026-09-07T14:15:00').getTime()]]);
+  assert.match(app.toasts[0], /15 dakika ertelendi · 14:15/);
+  assert.deepEqual({ ...await api.getScheduledSnoozes() }, { '1|2026-09-07|14:00': new Date('2026-09-07T14:15:00').getTime() });
+});
+
+test('snoozing a muted medicine says so and schedules nothing', async () => {
+  const api = setup('2026-09-07T14:05:00');
+  const d = dose({ muted: true });
+  const app = appActions(api, d, 5);
+  await app.snooze(d, '14:00', '2026-09-07', 5);
+  assert.equal(api.pending.size, 0);
+  assert.equal(app.doses()[0].snooze, undefined);
+  assert.deepEqual(app.snoozedUntil(), {});
+  assert.match(app.toasts[0], /sessizde/);
+  assert.equal(await api.snoozeNotification(d, 5), null);
 });
 
 test('notification snooze label follows the selected duration and language', async () => {
@@ -430,7 +459,7 @@ test('snooze keeps its deadline when privacy changes and is removed if its slot 
   const api = setup();
   const d = dose({ times: ['14:00', '20:00'] });
   await api.snoozeNotification(d, 3);
-  const deadline = api.now().getTime() + 180000;
+  const deadline = new Date('2026-09-07T14:03:00').getTime();
   await api.syncMedicationNotifications([d], { ...options, privateMode: true });
   const snooze = [...api.pending.values()].find(r => r.content.data.isSnooze);
   assert.ok(snooze);
