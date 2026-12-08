@@ -948,14 +948,36 @@ function buildSnoozeRequest(
   };
 }
 
+/** Key of one dose slot in the snooze map shown on Today. */
+export function snoozeSlotKey(doseId: string | number, date: string, time: string): string {
+  return `${doseId}|${date}|${time}`;
+}
+
+/** Local HH:MM of a moment, as shown in snooze messages. */
+export function clockText(date: Date): string {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+const MIN_SNOOZE_SECONDS = 10;
+
+/** Snoozing postpones the dose, so the alarm never fires before the dose's own time. Counting from
+ * "now" moved a dose snoozed ahead of time earlier and dropped its on-time reminder. */
+export function snoozeFireAt(date: string, time: string, minutes: number, now = Date.now()): number {
+  const [hour, minute] = time.split(':').map(Number);
+  const day = dateFromKey(date);
+  const due = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute).getTime();
+  return Math.max(now, Number.isFinite(due) ? due : now) + Math.max(MIN_SNOOZE_SECONDS, minutes * 60) * 1000;
+}
+
+/** Resolves to the snooze alarm time, or null when the medicine is muted and nothing was scheduled. */
 export function snoozeNotification(
   dose: NotificationDose, minutes = 3,
   soundOptions?: { soundEnabled?: boolean; soundType?: NotificationSoundType; privateMode?: boolean; hideDoseAmount?: boolean; lang?: 'tr' | 'en' },
-): Promise<void> {
+): Promise<number | null> {
   return serializeNotifications(async () => {
-    if (dose.muted) return;
+    if (dose.muted) return null;
     const existing = await Notifications.getAllScheduledNotificationsAsync();
-    const fireAt = Date.now() + Math.max(10, minutes * 60) * 1000;
+    const fireAt = snoozeFireAt(dose.statusDate ?? localDateKey(), dose.time, minutes);
     const request = buildSnoozeRequest(dose, fireAt, soundOptions);
     // Do not remove the user's existing reminders until the new alarm is accepted.
     // Keep scheduling and slot cleanup in one queue operation so resync cannot interleave.
@@ -979,7 +1001,20 @@ export function snoozeNotification(
       // Dismissing a visible notification is best effort; the new alarm is already scheduled.
       console.warn('Snooze notification dismissal failed:', error);
     }
+    return fireAt;
   });
+}
+
+/** Pending medication snoozes by slot, read from the OS schedule so Today survives restarts. */
+export async function getScheduledSnoozes(): Promise<Record<string, number>> {
+  const result: Record<string, number> = {};
+  for (const item of await Notifications.getAllScheduledNotificationsAsync()) {
+    const data = item.content.data;
+    const doseId = notificationId(data?.doseId);
+    if (!data?.isSnooze || data.isAppointment || doseId === undefined) continue;
+    result[snoozeSlotKey(doseId, String(data.date), String(data.time))] = Number(data.fireAt);
+  }
+  return result;
 }
 
 export async function scheduleTestNotification(
