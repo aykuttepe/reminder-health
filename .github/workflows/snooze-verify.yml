@@ -69,7 +69,7 @@ jobs:
       - name: Run snooze test on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 35
           target: google_apis
           arch: x86_64
           # Same screen as the local test AVD; the default profile hides lower settings rows.
@@ -78,7 +78,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             adb install -r mobile-app/android/app/build/outputs/apk/github/release/app-github-release.apk
-            cd tests/e2e && python -m robot --outputdir results/snooze --test "Snooze Action*" notification_actions.robot
+            cd tests/e2e && mkdir -p results/snooze && { python -m robot --outputdir results/snooze --test "Snooze Action*" notification_actions.robot; rc=$?; adb shell dumpsys notification --noredact > results/snooze/notifications.txt; adb exec-out screencap -p > results/snooze/screen.png; adb shell dumpsys alarm | grep -A3 rutin > results/snooze/alarms.txt; exit $rc; }
 
       - name: Upload results
         if: always()
