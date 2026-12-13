@@ -1,0 +1,89 @@
+name: Verify Snooze
+
+# Manual check of the snooze path: scheduler unit tests, then the real
+# "Ertele" notification action on an Android emulator.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Notification unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: cd mobile-app && npm ci
+      - name: Typecheck and unit tests
+        run: |
+          npm --prefix mobile-app run typecheck
+          npm --prefix mobile-app test
+
+  e2e:
+    name: Emulator snooze action
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v3
+
+      - name: Install dependencies
+        run: |
+          cd mobile-app && npm ci
+          cd ../tests/e2e && npm ci && pip install -r requirements.txt
+
+      # Release builds are arm64 only; the hosted runner emulates x86_64, so build that ABI here.
+      - name: Build x86_64 test APK
+        run: |
+          cd mobile-app/android
+          chmod +x gradlew
+          ./gradlew assembleGithubRelease -PreactNativeArchitectures=x86_64 --no-daemon
+
+      - name: Start Appium
+        run: |
+          cd tests/e2e
+          nohup node tooling.mjs server > appium.log 2>&1 &
+
+      - name: Run snooze test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -r mobile-app/android/app/build/outputs/apk/github/release/app-github-release.apk
+            cd tests/e2e && python -m robot --outputdir results/snooze --test "Snooze Action*" notification_actions.robot
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snooze-e2e-results
+          path: |
+            tests/e2e/results/snooze
+            tests/e2e/appium.log
+          if-no-files-found: ignore
