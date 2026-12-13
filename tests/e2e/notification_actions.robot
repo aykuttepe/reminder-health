@@ -135,8 +135,11 @@ Configure Five Minute Snooze
     Click Element    ${TAB_SETTINGS}
     Wait Until Page Contains    Kullanıcı Profili    15s
     Click Element    android=new UiSelector().text("Hatırlatmalar")
-    Wait Until Page Contains    Varsayılan Erteleme Süresi    15s
-    Click Element    android=new UiSelector().text("5 dk")
+    Wait Until Page Contains    Bildirim Sesi    15s
+    # The snooze card sits below the fold on smaller screens such as the CI emulator.
+    ${five_minutes}=    Set Variable    android=new UiSelector().text("5 dk")
+    Scroll Down    ${five_minutes}    20s    1s
+    Click Element    ${five_minutes}
     Wait Until Page Contains    Erteleme süresi 5 dakika yapıldı    10s
     Click Element    ${TAB_TODAY}
 
