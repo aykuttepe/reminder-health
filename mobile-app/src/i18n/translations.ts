@@ -34,6 +34,10 @@ export interface Translations {
   /** Timing tag of a snoozed dose; {time} is the new reminder time. */
   snoozedUntil: string;
   snoozed: string;
+  /** Title of the in-app snooze duration picker. */
+  snoozePickerTitle: string;
+  /** Option label in the snooze picker; {min} is the number of minutes. */
+  snoozeOption: string;
   undo: string;
   close: string;
   save: string;
@@ -371,6 +375,8 @@ export const translations: Record<Language, Translations> = {
     snooze: 'Ertele',
     snoozedUntil: 'Ertelendi · {time}',
     snoozed: 'Ertelendi',
+    snoozePickerTitle: 'Ne kadar ertelensin?',
+    snoozeOption: '{min} dk',
     undo: 'Geri Al',
     close: 'Kapat',
     save: 'Kaydet',
@@ -702,6 +708,8 @@ export const translations: Record<Language, Translations> = {
     snooze: 'Snooze',
     snoozedUntil: 'Snoozed · {time}',
     snoozed: 'Snoozed',
+    snoozePickerTitle: 'Snooze for how long?',
+    snoozeOption: '{min} min',
     undo: 'Undo',
     close: 'Close',
     save: 'Save',

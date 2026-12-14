@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -18,6 +18,7 @@ import { DailyProgress } from './today/DailyProgress';
 import { SectionHeader } from './today/SectionHeader';
 import { PrimaryDoseCard, isStockLow, type DoseGuidance } from './today/PrimaryDoseCard';
 import { AppointmentSummary } from './today/AppointmentSummary';
+import { SnoozePickerModal } from './SnoozePickerModal';
 
 export interface TodayViewProps {
   pendingSlots: ScheduledSlot[];
@@ -96,6 +97,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const sameTimeSlots = nextSlot ? pendingSlots.filter((s) => s.time === nextSlot.time) : [];
   const nextSnoozeAt = nextSlot ? snoozedUntil[snoozeSlotKey(nextSlot.dose.id, today, nextSlot.time)] : undefined;
   const nextSnoozeTime = nextSnoozeAt && nextSnoozeAt > Date.now() ? clockText(new Date(nextSnoozeAt)) : undefined;
+  // The slot the picker was opened for, so a re-render that changes nextSlot cannot snooze another dose.
+  const [snoozeTarget, setSnoozeTarget] = useState<ScheduledSlot | null>(null);
 
   const stockText = (slot: ScheduledSlot) =>
     isEn ? `Low stock: ${formatStock(slot.dose.stock)}` : `Stok azaldı: ${formatStock(slot.dose.stock)}`;
@@ -133,7 +136,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
             triggerHaptic();
             sameTimeSlots.forEach((s) => takeSlot(s));
           }}
-          onSnooze={() => void snoozeDose(nextSlot.dose, nextSlot.time, today, snoozeMinutes)}
+          onSnooze={() => setSnoozeTarget(nextSlot)}
           onSkip={() => skipSlot(nextSlot)}
           onOptions={() => openEditor(nextSlot.dose)}
         />
@@ -158,6 +161,18 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </TouchableOpacity>
         </View>
       )}
+
+      <SnoozePickerModal
+        visible={snoozeTarget !== null}
+        defaultMinutes={snoozeMinutes}
+        t={t}
+        onClose={() => setSnoozeTarget(null)}
+        onSelect={(minutes) => {
+          const target = snoozeTarget;
+          setSnoozeTarget(null);
+          if (target) void snoozeDose(target.dose, target.time, today, minutes);
+        }}
+      />
 
       {otherPending.length > 0 && (
         <View style={styles.listCard}>
