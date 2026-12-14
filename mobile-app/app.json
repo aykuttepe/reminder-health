@@ -3,7 +3,7 @@
     "name": "Rutin",
     "slug": "reminder-health",
     "scheme": "reminderhealth",
-    "version": "1.3.7",
+    "version": "1.3.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -27,7 +27,7 @@
         "WAKE_LOCK",
         "CAMERA"
       ],
-      "versionCode": 58
+      "versionCode": 59
     },
     "web": {
       "favicon": "./assets/favicon.png"
