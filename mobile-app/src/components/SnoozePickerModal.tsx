@@ -5,7 +5,7 @@ import type { Translations } from '../i18n/translations';
 import { COLORS, MIN_TOUCH, RADII, SPACING, TYPE } from '../theme';
 
 /** Durations offered by the in-app "Ertele" button (owner request 2026-12-15). */
-export const DOSE_SNOOZE_CHOICES = [10, 15, 20, 25, 30] as const;
+export const DOSE_SNOOZE_CHOICES = [10, 20, 30] as const;
 
 interface SnoozePickerModalProps {
   visible: boolean;
